@@ -1,6 +1,3 @@
 # Cache measurements
 
-
-
-
-
+cold run
