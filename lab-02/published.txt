@@ -1,1 +1,1 @@
-ghcr.io/kateyefimova/catshop-lab-02@sha256:80dfcdf42aa47977e839e4289bdc57dc02810a2f845f385a7463d2d08b4e4413
+ghcr.io/kateyefimova/catshop-lab-02@sha256:8151d6d7e5ff723f07c92eee935ebd0028714d08109550f40783ffd8664dee15
