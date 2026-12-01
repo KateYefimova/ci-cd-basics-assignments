@@ -25,5 +25,5 @@ runs:
         QA_PROFILE: ${{ inputs.profile }}
         QA_BASE_URL: ${{ inputs.base-url }}
       run: |
-        python -m pytest lab-03/qa -q 2>&1 | tee "$RUNNER_TEMP/qa.out"
+        python -m pytest lab-03/qa -q --junitxml="$RUNNER_TEMP/qa-report.xml" 2>&1 | tee "$RUNNER_TEMP/qa.out"
         echo "passed=$(grep -Eo '[0-9]+ passed' "$RUNNER_TEMP/qa.out" | grep -Eo '[0-9]+' || echo 0)" >> "$GITHUB_OUTPUT"
