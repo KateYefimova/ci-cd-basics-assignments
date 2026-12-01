@@ -13,3 +13,4 @@
 | replaced it | <RUN URL OF THE NEWER RUN> | <fill in: which commit> |
 
 Why that one was safe to cancel: <fill in after the real cancellation>
+
