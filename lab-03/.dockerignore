@@ -1,0 +1,14 @@
+.git/
+.venv/
+__pycache__/
+*.pyc
+data/
+.env
+.env.*
+qa/
+partner/
+tests/
+ASSIGNMENT.md
+CACHE.md
+Dockerfile
+.dockerignore

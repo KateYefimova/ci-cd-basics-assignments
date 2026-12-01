@@ -1,0 +1,1 @@
+ghcr.io/kateyefimova/catshop-lab-03@sha256:8e78ec238ebb4d236ce24bbc9198bdba133838eeca9c40c3a0b507816c868683

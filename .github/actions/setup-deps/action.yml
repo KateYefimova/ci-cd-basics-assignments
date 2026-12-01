@@ -1,0 +1,18 @@
+name: setup-deps
+description: Python, plus the project's dependencies installed (the pip cache is restored by the calling workflow).
+
+inputs:
+  python-version:
+    description: Python version to install
+    required: false
+    default: "3.11"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - shell: bash
+      run: pip install -r lab-03/requirements.txt -r lab-03/requirements-dev.txt
