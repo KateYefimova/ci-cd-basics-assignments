@@ -1,0 +1,67 @@
+# The QA stage: pull a published image BY DIGEST, stand the given stack up, drive it, tear it down.
+# Called from ci-lab-03.yml once per environment.
+name: _qa
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: The image to test, as registry/name@sha256:<digest>. Never a tag.
+        type: string
+        required: true
+      profile:
+        description: "'' = no partner (so /price answers 502); 'partner' = start the stub as well"
+        type: string
+        default: ""
+    outputs:
+      passed:
+        description: How many QA tests passed
+        value: ${{ jobs.qa.outputs.passed }}
+
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    outputs:
+      passed: ${{ steps.suite.outputs.passed }}
+    env:
+      QA_IMAGE: ${{ inputs.image }}
+      PROFILE: ${{ inputs.profile }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse anything that is not a digest
+        run: |
+          case "$QA_IMAGE" in
+            *@sha256:????????????????????????????????????????????????????????????????) ;;
+            *) echo "::error::QA is handed a digest, got: $QA_IMAGE"; exit 1 ;;
+          esac
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: ./.github/actions/setup-deps
+
+      - name: Pull the published image
+        run: docker pull "$QA_IMAGE"
+
+      - name: Stand the stack up
+        run: |
+          args=()
+          if [ -n "$PROFILE" ]; then args=(--profile "$PROFILE"); fi
+          docker compose -f lab-03/qa/compose.qa.yaml "${args[@]}" up -d --wait
+
+      - id: suite
+        uses: ./.github/actions/qa-suite
+        with:
+          profile: ${{ inputs.profile }}
+
+      - name: Tear the stack down
+        if: always()
+        run: |
+          args=()
+          if [ -n "$PROFILE" ]; then args=(--profile "$PROFILE"); fi
+          docker compose -f lab-03/qa/compose.qa.yaml "${args[@]}" logs || true
+          docker compose -f lab-03/qa/compose.qa.yaml "${args[@]}" down -v

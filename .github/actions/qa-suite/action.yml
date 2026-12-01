@@ -1,0 +1,29 @@
+name: qa-suite
+description: Drive the running QA stack over HTTP with the given suite.
+
+inputs:
+  profile:
+    description: "'partner' when the partner stub is up, so /price should answer 200"
+    required: false
+    default: ""
+  base-url:
+    description: Address of the app under test
+    required: false
+    default: http://localhost:8080
+
+outputs:
+  passed:
+    description: How many QA tests passed
+    value: ${{ steps.run.outputs.passed }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        QA_PROFILE: ${{ inputs.profile }}
+        QA_BASE_URL: ${{ inputs.base-url }}
+      run: |
+        python -m pytest lab-03/qa -q 2>&1 | tee "$RUNNER_TEMP/qa.out"
+        echo "passed=$(grep -Eo '[0-9]+ passed' "$RUNNER_TEMP/qa.out" | grep -Eo '[0-9]+' || echo 0)" >> "$GITHUB_OUTPUT"

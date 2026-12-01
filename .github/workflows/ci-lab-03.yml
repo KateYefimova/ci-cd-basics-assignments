@@ -6,12 +6,14 @@ on:
       - "lab-03/**"
       - ".github/workflows/ci-lab-03.yml"
       - ".github/workflows/_build-and-test.yml"
+      - ".github/workflows/_qa.yml"
       - ".github/actions/**"
   pull_request:
     paths:
       - "lab-03/**"
       - ".github/workflows/ci-lab-03.yml"
       - ".github/workflows/_build-and-test.yml"
+      - ".github/workflows/_qa.yml"
       - ".github/actions/**"
 
 permissions:
@@ -19,10 +21,14 @@ permissions:
 
 jobs:
   python-311:
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/_build-and-test.yml
     with:
       python-version: "3.11"
       build-image: true
+      push-image: ${{ github.event_name == 'push' }}
       image-name: catshop-lab-03
       min-tests: 5
 
@@ -34,16 +40,44 @@ jobs:
       image-name: catshop-lab-03
       min-tests: 5
 
+  qa:
+    needs: python-311
+    if: needs.python-311.outputs.image-ref != ''
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image: ${{ needs.python-311.outputs.image-ref }}
+
+  qa-partner:
+    needs: python-311
+    if: needs.python-311.outputs.image-ref != ''
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image: ${{ needs.python-311.outputs.image-ref }}
+      profile: partner
+
   report:
-    needs: [python-311, python-312]
+    needs: [python-311, python-312, qa, qa-partner]
+    if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: What came back through needs.<job>.outputs
         env:
           TAG: ${{ needs.python-311.outputs.image-tag }}
+          REF: ${{ needs.python-311.outputs.image-ref }}
           N311: ${{ needs.python-311.outputs.tests-passed }}
           N312: ${{ needs.python-312.outputs.tests-passed }}
+          QA: ${{ needs.qa.outputs.passed }}
+          QA_PARTNER: ${{ needs.qa-partner.outputs.passed }}
         run: |
-          echo "image built:        $TAG"
-          echo "tests passed (3.11): $N311"
-          echo "tests passed (3.12): $N312"
+          echo "image tag:            $TAG"
+          echo "image by digest:      $REF"
+          echo "unit tests (3.11):    $N311"
+          echo "unit tests (3.12):    $N312"
+          echo "QA, no partner:       $QA"
+          echo "QA, partner stub up:  $QA_PARTNER"
