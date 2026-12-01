@@ -11,6 +11,6 @@ Caches:
 
 Saving: 33 s (25% of the cold run, 133 s -> 100 s).
 
-Per step (job python-311): `setup-deps` 9 s -> 6 s, `Build and push` 27 s -> 5 s. The job itself went from about 1m to 35 s. The QA jobs are identical in both runs and are not cached, so they dilute the total saving.
+Per step (job python-311): `setup-deps` 9 s -> 6 s, `Build and push` 27 s -> 5 s. The job itself went from 1m 8s to 35 s. The QA jobs are identical in both runs and are not cached, so they dilute the total saving.
 
 What did the work: the layer cache did most of it (`Build and push` 27 s -> 5 s, Docker build summary shows 50% cached, 4 s build); the pip cache (`Cache hit occurred on the primary key pip-Linux-py3.11-d933acee..., not saving cache`) saved only about 3 s because the dependencies are small (7 MB).
