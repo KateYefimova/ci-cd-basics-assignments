@@ -1,0 +1,91 @@
+name: _build-and-test
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: Python version the suite runs on
+        type: string
+        default: "3.11"
+      build-image:
+        description: Also build and smoke-test the image
+        type: boolean
+        default: true
+      image-name:
+        description: Image repository name, lowercase
+        type: string
+        required: true
+      min-tests:
+        description: Fail if fewer tests than this passed (a suite must not shrink silently)
+        type: number
+        default: 5
+    outputs:
+      image-tag:
+        description: The tag of the image that was built; empty when nothing was built
+        value: ${{ jobs.build-and-test.outputs.image-tag }}
+      tests-passed:
+        description: How many tests passed
+        value: ${{ jobs.build-and-test.outputs.tests-passed }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    outputs:
+      image-tag: ${{ steps.meta.outputs.tag }}
+      tests-passed: ${{ steps.suite.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-deps
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - id: suite
+        shell: bash
+        env:
+          MIN_TESTS: ${{ inputs.min-tests }}
+        run: |
+          python -m pytest lab-03/tests -q 2>&1 | tee "$RUNNER_TEMP/suite.out"
+          passed=$(grep -Eo '[0-9]+ passed' "$RUNNER_TEMP/suite.out" | grep -Eo '[0-9]+' || echo 0)
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+          if [ "$passed" -lt "$MIN_TESTS" ]; then
+            echo "::error::only $passed tests passed, expected at least $MIN_TESTS"
+            exit 1
+          fi
+
+      - id: meta
+        if: inputs.build-image
+        shell: bash
+        env:
+          NAME: ${{ inputs.image-name }}
+        run: echo "tag=${NAME}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - if: inputs.build-image
+        uses: docker/setup-buildx-action@v3
+
+      - if: inputs.build-image
+        uses: docker/build-push-action@v6
+        with:
+          context: lab-03
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.tag }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - if: inputs.build-image
+        shell: bash
+        env:
+          IMAGE: ${{ steps.meta.outputs.tag }}
+        run: |
+          docker run -d --name smoke -p 8080:8080 "$IMAGE"
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8080/health && exit 0
+            sleep 1
+          done
+          docker logs smoke
+          exit 1

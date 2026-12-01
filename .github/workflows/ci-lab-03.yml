@@ -1,0 +1,49 @@
+name: ci-lab-03
+
+on:
+  push:
+    paths:
+      - "lab-03/**"
+      - ".github/workflows/ci-lab-03.yml"
+      - ".github/workflows/_build-and-test.yml"
+      - ".github/actions/**"
+  pull_request:
+    paths:
+      - "lab-03/**"
+      - ".github/workflows/ci-lab-03.yml"
+      - ".github/workflows/_build-and-test.yml"
+      - ".github/actions/**"
+
+permissions:
+  contents: read
+
+jobs:
+  python-311:
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      python-version: "3.11"
+      build-image: true
+      image-name: catshop-lab-03
+      min-tests: 5
+
+  python-312:
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      python-version: "3.12"
+      build-image: false
+      image-name: catshop-lab-03
+      min-tests: 5
+
+  report:
+    needs: [python-311, python-312]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: What came back through needs.<job>.outputs
+        env:
+          TAG: ${{ needs.python-311.outputs.image-tag }}
+          N311: ${{ needs.python-311.outputs.tests-passed }}
+          N312: ${{ needs.python-312.outputs.tests-passed }}
+        run: |
+          echo "image built:        $TAG"
+          echo "tests passed (3.11): $N311"
+          echo "tests passed (3.12): $N312"
