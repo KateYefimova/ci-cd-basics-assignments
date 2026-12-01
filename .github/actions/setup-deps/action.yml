@@ -1,5 +1,5 @@
 name: setup-deps
-description: Python, a pip download cache keyed on the requirements, and the installed dependencies.
+description: Python, plus the project's dependencies installed (the pip cache is restored by the calling workflow).
 
 inputs:
   python-version:
@@ -7,25 +7,12 @@ inputs:
     required: false
     default: "3.11"
 
-outputs:
-  cache-hit:
-    description: "'true' when the pip cache was restored from the exact key"
-    value: ${{ steps.pip-cache.outputs.cache-hit }}
-
 runs:
   using: composite
   steps:
     - uses: actions/setup-python@v5
       with:
         python-version: ${{ inputs.python-version }}
-
-    - id: pip-cache
-      uses: actions/cache@v4
-      with:
-        path: ~/.cache/pip
-        key: pip-${{ runner.os }}-py${{ inputs.python-version }}-${{ hashFiles('lab-03/requirements*.txt') }}
-        restore-keys: |
-          pip-${{ runner.os }}-py${{ inputs.python-version }}-
 
     - shell: bash
       run: pip install -r lab-03/requirements.txt -r lab-03/requirements-dev.txt
