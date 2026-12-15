@@ -11,6 +11,7 @@ import pytest
 import app as app_module  
 
 
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "COUNTER_FILE", tmp_path / "data" / "visits.txt")
