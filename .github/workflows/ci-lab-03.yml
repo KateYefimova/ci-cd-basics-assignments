@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - "lab-03/**"
+      - "!lab-03/published.txt"
       - ".github/workflows/ci-lab-03.yml"
       - ".github/workflows/_build-and-test.yml"
       - ".github/workflows/_qa.yml"
@@ -75,6 +76,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
       - name: Record the digest that passed QA
         env:
           REF: ${{ needs.python-311.outputs.image-ref }}
@@ -85,7 +87,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add lab-03/published.txt
           if git diff --cached --quiet; then echo "digest unchanged"; exit 0; fi
-          git commit -m "ci: record published digest [skip ci]"
+          git commit -m "ci: record published digest"
           git pull --rebase origin "$BRANCH"
           git push origin "HEAD:$BRANCH"
 

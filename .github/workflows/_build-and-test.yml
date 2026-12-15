@@ -60,6 +60,7 @@ jobs:
         env:
           MIN_TESTS: ${{ inputs.min-tests }}
         run: |
+          set -o pipefail
           python -m pytest lab-03/tests -q 2>&1 | tee "$RUNNER_TEMP/suite.out"
           passed=$(grep -Eo '[0-9]+ passed' "$RUNNER_TEMP/suite.out" | grep -Eo '[0-9]+' || echo 0)
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
