@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "lab-02/**"
+      - "!lab-02/published.txt"
       - ".github/workflows/publish-lab-02.yml"
   pull_request:
     paths:
@@ -44,6 +45,8 @@ jobs:
       reference: ${{ steps.ref.outputs.reference }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.PUSH_TOKEN || github.token }}
 
       - name: Image name (lowercase)
         id: name
@@ -84,5 +87,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add lab-02/published.txt
-          git diff --cached --quiet || git commit -m "ci: record published digest [skip ci]"
+          git diff --cached --quiet || git commit -m "ci: record published digest"
           git push origin "HEAD:${GITHUB_REF_NAME}"
