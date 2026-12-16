@@ -167,6 +167,8 @@ jobs:
     needs: [resolve, edge]
     if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.edge.result == 'success' || needs.edge.result == 'skipped') }}
     runs-on: ubuntu-24.04
+    outputs:
+      url: ${{ steps.where.outputs.url }}
     environment:
       name: integration
       url: ${{ steps.where.outputs.url }}
@@ -209,6 +211,11 @@ jobs:
 
       - run: terraform validate -no-color
       - run: terraform plan -no-color -input=false -out=tfplan
+      - name: The fingerprint the plan promises
+        run: |
+          fp=$(terraform show -json tfplan | jq -r '.output_changes.config_fingerprint.after')
+          echo "integration config fingerprint (plan): $fp"
+          echo "integration config fingerprint (plan): \`$fp\`" >> "$GITHUB_STEP_SUMMARY"
 
       # a pull request stops at the plan: it applies nothing
       - name: terraform apply
@@ -235,9 +242,19 @@ jobs:
           echo "$body"
           grep -q "$want" <<<"$body"
 
+  # ── 4b. bonus: the lab-3 QA plumbing, pointed at the integration DEPLOYMENT, gates prod ──
+  qa:
+    needs: [resolve, integration]
+    if: ${{ github.event_name != 'pull_request' && needs.integration.result == 'success' }}
+    uses: ./.github/workflows/_qa-deployed.yml
+    with:
+      base_url: ${{ needs.integration.outputs.url }}
+      environment: integration
+      image: ${{ needs.resolve.outputs.image }}
+
   # ── 5. prod: the same digest, after integration answered, behind a human ──
   prod:
-    needs: [resolve, integration]
+    needs: [resolve, integration, qa]
     # never on a pull request (the gate would stop even a plan), and only from main or lab-05
     if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lab-05') }}
     runs-on: ubuntu-24.04
@@ -282,6 +299,11 @@ jobs:
 
       - run: terraform validate -no-color
       - run: terraform plan -no-color -input=false -out=tfplan
+      - name: The fingerprint the plan promises
+        run: |
+          fp=$(terraform show -json tfplan | jq -r '.output_changes.config_fingerprint.after')
+          echo "prod config fingerprint (plan): $fp"
+          echo "prod config fingerprint (plan): \`$fp\`" >> "$GITHUB_STEP_SUMMARY"
       - run: terraform apply -no-color -input=false -auto-approve tfplan
 
       - name: Applying twice changes nothing

@@ -12,3 +12,8 @@ output "image_digest" {
   description = "The digest this environment runs."
   value       = local.image_digest
 }
+
+output "config_fingerprint" {
+  description = "Hash of the configuration this environment applies; same recipe as /ready's `config`."
+  value       = local.config_fingerprint
+}

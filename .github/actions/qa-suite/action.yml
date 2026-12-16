@@ -10,6 +10,10 @@ inputs:
     description: Address of the app under test
     required: false
     default: http://localhost:8080
+  tests:
+    description: Which directory pytest runs (lab 3's suite by default; lab 5 points it at a deployment suite)
+    required: false
+    default: lab-03/qa
 
 outputs:
   passed:
@@ -24,6 +28,7 @@ runs:
       env:
         QA_PROFILE: ${{ inputs.profile }}
         QA_BASE_URL: ${{ inputs.base-url }}
+        QA_TESTS: ${{ inputs.tests }}
       run: |
-        python -m pytest lab-03/qa -q --junitxml="$RUNNER_TEMP/qa-report.xml" 2>&1 | tee "$RUNNER_TEMP/qa.out"
+        python -m pytest "$QA_TESTS" -q --junitxml="$RUNNER_TEMP/qa-report.xml" 2>&1 | tee "$RUNNER_TEMP/qa.out"
         echo "passed=$(grep -Eo '[0-9]+ passed' "$RUNNER_TEMP/qa.out" | grep -Eo '[0-9]+' || echo 0)" >> "$GITHUB_OUTPUT"

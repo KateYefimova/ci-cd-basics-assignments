@@ -11,6 +11,17 @@ locals {
   prefix       = "catshop-${var.env_name}"
   image_digest = split("@", var.image)[1]
   db_host      = "${local.prefix}-db"
+  database_url = "postgresql://${var.db_user}:${var.db_password}@${local.db_host}:5432/${var.db_name}"
+
+  
+  config_material = {
+    log_level     = var.log_level
+    cat_greeting  = var.cat_greeting
+    cats_per_page = var.cats_per_page
+    app_secret    = var.app_secret == "" ? "unset" : substr(sha256(var.app_secret), 0, 12)
+    database      = local.database_url == "" ? "unset" : substr(sha256(local.database_url), 0, 12)
+  }
+  config_fingerprint = substr(sha256(jsonencode(local.config_material)), 0, 16)
   app_names    = [for i in range(var.replicas) : "${local.prefix}-app-${i}"]
 }
 
@@ -65,8 +76,7 @@ resource "docker_container" "db" {
     retries  = 10
   }
 
-  # the provider reads network_mode back as "bridge" while the config leaves it unset;
-  # without this the second plan wants to replace the container (exit code 2)
+  
   lifecycle {
     ignore_changes = [network_mode]
   }
@@ -85,7 +95,7 @@ resource "docker_container" "app" {
     "CAT_GREETING=${var.cat_greeting}",
     "CATS_PER_PAGE=${var.cats_per_page}",
     "APP_SECRET=${var.app_secret}",
-    "DATABASE_URL=postgresql://${var.db_user}:${var.db_password}@${local.db_host}:5432/${var.db_name}",
+    "DATABASE_URL=${local.database_url}",
     "IMAGE_DIGEST=${local.image_digest}",
     "INSTANCE_ID=${local.app_names[count.index]}",
   ]
@@ -97,8 +107,7 @@ resource "docker_container" "app" {
 
   depends_on = [docker_container.db]
 
-  # the provider reads network_mode back as "bridge" while the config leaves it unset;
-  # without this the second plan wants to replace the container (exit code 2)
+
   lifecycle {
     ignore_changes = [network_mode]
   }
