@@ -10,7 +10,7 @@ name: lab 5
 
 on:
   push:
-    branches: [main]
+    branches: [main, lab-05]
     paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
   pull_request:
     paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
@@ -130,7 +130,7 @@ jobs:
         with: { signer: https://grizik.tech }
 
       - name: Clear the space (lab 4 holds the port)
-        if: ${{ inputs.clear_space }}
+        if: ${{ inputs.clear_space || (github.event_name == 'push' && github.ref == 'refs/heads/lab-05') }}
         working-directory: .
         run: |
           ids=$(docker ps -aq)
@@ -238,8 +238,8 @@ jobs:
   # ── 5. prod: the same digest, after integration answered, behind a human ──
   prod:
     needs: [resolve, integration]
-    # never on a pull request (the gate would stop even a plan), and only from main
-    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    # never on a pull request (the gate would stop even a plan), and only from main or lab-05
+    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lab-05') }}
     runs-on: ubuntu-24.04
     environment:
       name: prod
