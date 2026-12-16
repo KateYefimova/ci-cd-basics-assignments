@@ -1,0 +1,11 @@
+# state, plans and real values never go in; .env.example (placeholders only) does
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.tfvars
+*.auto.tfvars
+crash.log
+.env
+.env.example
