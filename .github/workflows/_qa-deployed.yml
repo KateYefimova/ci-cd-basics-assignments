@@ -1,0 +1,55 @@
+name: _qa-deployed
+
+# The QA suite pointed at a running DEPLOYMENT (a URL) instead of a stack on this runner.
+# Same plumbing as _qa.yml from lab 3: the qa-suite composite action, a digest-only input,
+# a report artifact. What is new is what the suite tests: something that is already deployed.
+
+on:
+  workflow_call:
+    inputs:
+      base_url:
+        description: Where the environment answers, without a trailing slash needed.
+        type: string
+        required: true
+      environment:
+        description: The environment name /ready must report (integration, prod, ...).
+        type: string
+        required: true
+      image:
+        description: The image that was promoted, as registry/name@sha256:<digest>.
+        type: string
+        required: true
+    outputs:
+      passed:
+        description: How many QA tests passed
+        value: ${{ jobs.qa.outputs.passed }}
+
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    outputs:
+      passed: ${{ steps.suite.outputs.passed }}
+    env:
+      QA_EXPECT_ENV: ${{ inputs.environment }}
+      IMAGE_REF: ${{ inputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the digest we expect to find running
+        run: echo "QA_EXPECT_DIGEST=${IMAGE_REF#*@}" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/setup-deps
+
+      - id: suite
+        uses: ./.github/actions/qa-suite
+        with:
+          base-url: ${{ inputs.base_url }}
+          tests: lab-05/qa
+
+      - name: Upload the QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-report-${{ inputs.environment }}
+          path: ${{ runner.temp }}/qa-report.xml
+          if-no-files-found: warn

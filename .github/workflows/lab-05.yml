@@ -1,0 +1,324 @@
+# Lab 5 — two environments, one artifact.
+#
+#   build ──> resolve (one digest) ──> edge ──> integration ──> prod
+#
+# The image is built and pushed ONCE, resolved to a digest ONCE, and that digest is handed to
+# both deploy jobs. No deploy job builds anything or pulls anything by tag.
+# A pull request plans integration and applies nothing; prod does not run on a pull request at
+# all (a job that claims `prod` is stopped by prod's protection rule even when it only plans).
+name: lab 5
+
+on:
+  push:
+    branches: [main]
+    paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
+  pull_request:
+    paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
+  workflow_dispatch:
+    inputs:
+      clear_space:
+        description: "remove every container in my space first (lab 4 still holds the port)"
+        type: boolean
+        default: false
+      digest:
+        description: "roll back / re-deploy this digest (sha256:...) without building anything"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write # the cert and state steps prove who this run is with a token GitHub mints for it
+
+# Applies queue up behind each other and are never cancelled half way through.
+concurrency:
+  group: lab-05-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: catshop-lab-05
+
+jobs:
+  # ── 1. build and push, once ───────────────────────────────────────────────
+  build:
+    # a rollback hands in a digest that already exists: nothing is built
+    if: ${{ inputs.digest == '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name (lowercase)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: lab-05/app
+          push: true
+          tags: ${{ steps.name.outputs.image }}:sha-${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=catshop-lab-05
+          cache-to: type=gha,mode=max,scope=catshop-lab-05
+
+  # ── 2. resolve it by digest, once ─────────────────────────────────────────
+  resolve:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      image: ${{ steps.digest.outputs.image }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the digest
+        id: digest
+        env:
+          GIVEN_DIGEST: ${{ inputs.digest }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
+          if [ -n "$GIVEN_DIGEST" ]; then
+            digest="$GIVEN_DIGEST"                      # a rollback: this exact digest, nothing built
+          else
+            digest=$(docker buildx imagetools inspect "${image}:sha-${GITHUB_SHA}" --format '{{.Manifest.Digest}}')
+          fi
+          case "$digest" in
+            sha256:????????????????????????????????????????????????????????????????) ;;
+            *) echo "::error::not a sha256 digest: $digest"; exit 1 ;;
+          esac
+          # THE LINE WHERE THE DIGEST IS DECIDED: every deploy job is handed this value
+          echo "image=${image}@${digest}" >> "$GITHUB_OUTPUT"
+          echo "resolved: ${image}@${digest}" >> "$GITHUB_STEP_SUMMARY"
+
+  # ── 3. the front door: its own state, applied first ───────────────────────
+  edge:
+    needs: resolve
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: lab-05/edge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: https://grizik.tech }
+
+      - name: Clear the space (lab 4 holds the port)
+        if: ${{ inputs.clear_space }}
+        working-directory: .
+        run: |
+          ids=$(docker ps -aq)
+          if [ -n "$ids" ]; then docker rm -f $ids; fi
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+
+      - name: terraform init
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=${{ steps.state.outputs.address }}" \
+            -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
+            -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+
+      - run: terraform validate -no-color
+      - run: terraform plan -no-color -input=false -out=tfplan
+      - run: terraform apply -no-color -input=false -auto-approve tfplan
+
+      - name: Applying twice changes nothing
+        run: terraform plan -no-color -input=false -detailed-exitcode
+
+      - name: The front door answers /health
+        env:
+          LOGIN: ${{ steps.cert.outputs.login }}
+        run: |
+          curl -fsS --retry 20 --retry-delay 3 --retry-all-errors "https://grizik.tech/${LOGIN}/health"
+
+  # ── 4. integration ────────────────────────────────────────────────────────
+  integration:
+    needs: [resolve, edge]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && (needs.edge.result == 'success' || needs.edge.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      url: ${{ steps.where.outputs.url }}
+    environment:
+      name: integration
+      url: ${{ steps.where.outputs.url }}
+    defaults:
+      run:
+        working-directory: lab-05/envs/integration
+    env:
+      # the same three names in every environment, a different value in each
+      TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+      TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+      TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+      TF_VAR_image: ${{ needs.resolve.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: https://grizik.tech }
+
+      - id: where
+        env:
+          LOGIN: ${{ steps.cert.outputs.login }}
+        run: echo "url=https://grizik.tech/${LOGIN}/integration/" >> "$GITHUB_OUTPUT"
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+
+      - name: terraform init
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=${{ steps.state.outputs.address }}" \
+            -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
+            -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+
+      - run: terraform validate -no-color
+      - run: terraform plan -no-color -input=false -out=tfplan
+      - name: The fingerprint the plan promises
+        run: |
+          fp=$(terraform show -json tfplan | jq -r '.output_changes.config_fingerprint.after')
+          echo "integration config fingerprint (plan): $fp"
+          echo "integration config fingerprint (plan): \`$fp\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # a pull request stops at the plan: it applies nothing
+      - name: terraform apply
+        if: ${{ github.event_name != 'pull_request' }}
+        run: terraform apply -no-color -input=false -auto-approve tfplan
+
+      - name: Applying twice changes nothing
+        if: ${{ github.event_name != 'pull_request' }}
+        run: terraform plan -no-color -input=false -detailed-exitcode
+
+      - name: Integration answers (prod waits for this)
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          URL: ${{ steps.where.outputs.url }}
+          DIGEST_REF: ${{ needs.resolve.outputs.image }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 20 --retry-delay 3 --retry-all-errors "${URL}health"
+          curl -fsS "${URL}ready"
+          echo
+          # the running bytes are the resolved bytes
+          want="${DIGEST_REF#*@}"
+          body=$(curl -fsS "${URL}version")   # not "curl | grep -q": grep closing the pipe fails curl under pipefail
+          echo "$body"
+          grep -q "$want" <<<"$body"
+
+  # ── 4b. bonus: the lab-3 QA plumbing, pointed at the integration DEPLOYMENT, gates prod ──
+  qa:
+    needs: [resolve, integration]
+    if: ${{ github.event_name != 'pull_request' && needs.integration.result == 'success' }}
+    uses: ./.github/workflows/_qa-deployed.yml
+    with:
+      base_url: ${{ needs.integration.outputs.url }}
+      environment: integration
+      image: ${{ needs.resolve.outputs.image }}
+
+  # ── 5. prod: the same digest, after integration answered, behind a human ──
+  prod:
+    needs: [resolve, integration, qa]
+    # never on a pull request (the gate would stop even a plan), and only from main
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    environment:
+      name: prod
+      url: ${{ steps.where.outputs.url }}
+    defaults:
+      run:
+        working-directory: lab-05/envs/prod
+    env:
+      TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+      TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+      TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+      TF_VAR_image: ${{ needs.resolve.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with: { signer: https://grizik.tech }
+
+      - id: where
+        env:
+          LOGIN: ${{ steps.cert.outputs.login }}
+        run: echo "url=https://grizik.tech/${LOGIN}/prod/" >> "$GITHUB_OUTPUT"
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-prod
+
+      - name: terraform init
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=${{ steps.state.outputs.address }}" \
+            -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
+            -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+
+      - run: terraform validate -no-color
+      - run: terraform plan -no-color -input=false -out=tfplan
+      - name: The fingerprint the plan promises
+        run: |
+          fp=$(terraform show -json tfplan | jq -r '.output_changes.config_fingerprint.after')
+          echo "prod config fingerprint (plan): $fp"
+          echo "prod config fingerprint (plan): \`$fp\`" >> "$GITHUB_STEP_SUMMARY"
+      - run: terraform apply -no-color -input=false -auto-approve tfplan
+
+      - name: Applying twice changes nothing
+        run: terraform plan -no-color -input=false -detailed-exitcode
+
+      - name: Prod answers, with the same bytes
+        env:
+          URL: ${{ steps.where.outputs.url }}
+          DIGEST_REF: ${{ needs.resolve.outputs.image }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 20 --retry-delay 3 --retry-all-errors "${URL}health"
+          curl -fsS "${URL}ready"
+          echo
+          want="${DIGEST_REF#*@}"
+          body=$(curl -fsS "${URL}version")   # not "curl | grep -q": grep closing the pipe fails curl under pipefail
+          echo "$body"
+          grep -q "$want" <<<"$body"
