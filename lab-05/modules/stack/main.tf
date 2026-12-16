@@ -64,6 +64,12 @@ resource "docker_container" "db" {
     timeout  = "3s"
     retries  = 10
   }
+
+  # the provider reads network_mode back as "bridge" while the config leaves it unset;
+  # without this the second plan wants to replace the container (exit code 2)
+  lifecycle {
+    ignore_changes = [network_mode]
+  }
 }
 
 resource "docker_container" "app" {
@@ -90,6 +96,12 @@ resource "docker_container" "app" {
   }
 
   depends_on = [docker_container.db]
+
+  # the provider reads network_mode back as "bridge" while the config leaves it unset;
+  # without this the second plan wants to replace the container (exit code 2)
+  lifecycle {
+    ignore_changes = [network_mode]
+  }
 }
 
 
@@ -113,5 +125,9 @@ resource "docker_container" "proxy" {
   networks_advanced {
     name    = var.front_network
     aliases = ["${local.prefix}-proxy"]
+  }
+
+  lifecycle {
+    ignore_changes = [network_mode]
   }
 }

@@ -1,4 +1,3 @@
-# state, plans and real values never go in; .env.example (placeholders only) does
 .terraform/
 *.tfstate
 *.tfstate.*

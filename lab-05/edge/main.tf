@@ -46,4 +46,8 @@ resource "docker_container" "edge" {
     name    = docker_network.front.name
     aliases = ["edge"]
   }
+
+  lifecycle {
+    ignore_changes = [network_mode]
+  }
 }
