@@ -1,12 +1,12 @@
-# Rendered by Terraform. The front door: it answers /health itself (Caddy checks it before it
-# sends anything here) and routes /<environment>/ to that environment's proxy.
+
+map $http_x_forwarded_for $via_caddy { default 1; "" 0; }
+map $uri $is_metrics { default 0; "~^/[^/]+/metrics(/|$)" 1; }
+
+map $http_x_request_id $req_id { default $http_x_request_id; "" $request_id; }
 
 server {
     listen 80;
 
-    # Docker's embedded DNS. The upstream names are VARIABLES, resolved per request: a literal
-    # name in proxy_pass is resolved once at startup and nginx refuses to start if it does not
-    # resolve, and this door must start before either environment exists.
     resolver 127.0.0.11 valid=5s ipv6=off;
 
     location = /health {
@@ -15,13 +15,13 @@ server {
     }
 %{ for name, upstream in routes }
     location /${name}/ {
+        if ($via_caddy$is_metrics = "11") { return 403 "metrics are not public\n"; }
         set $upstream_${name} ${upstream};
-        # proxy_pass with a variable ignores the "strip the matched prefix" form, so strip it here
         rewrite ^/${name}/(.*)$ /$1 break;
         proxy_connect_timeout 2s;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-Request-ID $req_id;
         proxy_pass http://$upstream_${name}:80;
     }
 %{ endfor }

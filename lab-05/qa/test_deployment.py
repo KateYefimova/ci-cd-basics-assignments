@@ -57,3 +57,8 @@ def test_shop_is_paged_by_the_environments_own_setting():
 
 def test_unknown_route_is_404():
     assert get("/nope").status_code == 404
+
+
+def test_metrics_are_refused_to_the_internet():
+    assert get("/metrics/0").status_code in (403, 404)
+    assert get("/metrics").status_code in (403, 404)
