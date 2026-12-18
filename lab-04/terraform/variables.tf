@@ -10,6 +10,12 @@ variable "port" {
   default     = 8080
 }
 
+variable "public_url" {
+  description = "Public address of the proxy. The pipeline's cert step exports TF_VAR_public_url; empty means local."
+  type        = string
+  default     = ""
+}
+
 variable "bind_ip" {
   description = "Host address the proxy binds to."
   type        = string
@@ -22,8 +28,8 @@ variable "web_replicas" {
   default     = 2
 
   validation {
-    condition     = var.web_replicas >= 1
-    error_message = "At least one web copy is needed behind the proxy."
+    condition     = var.web_replicas >= 2
+    error_message = "At least two web copies are needed: one copy gives the proxy nothing to balance over or fail away from."
   }
 }
 

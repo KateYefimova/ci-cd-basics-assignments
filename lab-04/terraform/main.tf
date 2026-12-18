@@ -4,7 +4,7 @@ terraform {
   required_providers {
     docker = {
       source  = "kreuzwerker/docker"
-      version = "~> 3.0.2"
+      version = "~> 3.9"
     }
     random = {
       source  = "hashicorp/random"
@@ -84,12 +84,12 @@ resource "docker_container" "web" {
 
   networks_advanced {
     name    = docker_network.net.name
-    aliases = ["web-${count.index}"]
+    aliases = [local.web_names[count.index]]
   }
 }
 
 locals {
-  web_names = [for i, c in docker_container.web : "web-${i}"]
+  web_names = [for i in range(var.web_replicas) : "web-${i}"]
 
   proxy_conf = templatefile("${path.module}/nginx.conf.tftpl", {
     backends = local.web_names

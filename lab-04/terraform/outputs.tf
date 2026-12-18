@@ -1,6 +1,6 @@
 output "url" {
-  description = "Where the proxy answers."
-  value       = "http://${var.bind_ip}:${var.port}"
+  description = "Where the proxy answers: the public address when the pipeline provides one, else the local bind."
+  value       = var.public_url != "" ? trimsuffix(var.public_url, "/") : "http://${var.bind_ip}:${var.port}"
 }
 
 output "web_copies" {
