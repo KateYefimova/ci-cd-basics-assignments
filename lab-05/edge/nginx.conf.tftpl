@@ -1,6 +1,7 @@
 
 map $http_x_forwarded_for $via_caddy { default 1; "" 0; }
 map $uri $is_metrics { default 0; "~^/[^/]+/metrics(/|$)" 1; }
+map "$via_caddy$is_metrics" $refuse_metrics { default 0; "11" 1; }
 
 map $http_x_request_id $req_id { default $http_x_request_id; "" $request_id; }
 
@@ -15,7 +16,7 @@ server {
     }
 %{ for name, upstream in routes }
     location /${name}/ {
-        if ($via_caddy$is_metrics = "11") { return 403 "metrics are not public\n"; }
+        if ($refuse_metrics) { return 403 "metrics are not public\n"; }
         set $upstream_${name} ${upstream};
         rewrite ^/${name}/(.*)$ /$1 break;
         proxy_connect_timeout 2s;

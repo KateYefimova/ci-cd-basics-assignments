@@ -162,6 +162,13 @@ jobs:
         run: |
           curl -fsS --retry 20 --retry-delay 3 --retry-all-errors "https://grizik.tech/${LOGIN}/health"
 
+      # A 503 that stays is a front door that is not answering: say why instead of guessing
+      - name: What the front door says when it does not answer
+        if: ${{ failure() }}
+        run: |
+          docker ps -a --filter name=catshop-edge --format 'table {{.Names}}\t{{.Status}}' || true
+          docker logs --tail 40 catshop-edge || true
+
   # ── 4. integration ────────────────────────────────────────────────────────
   integration:
     needs: [resolve, edge]
